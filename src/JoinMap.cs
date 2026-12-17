@@ -277,6 +277,12 @@ namespace EpsonProjectorEpi
 		public JoinDataComplete ZoomMinus = new JoinDataComplete(new JoinData { JoinNumber = 47, JoinSpan = 1 },
 			new JoinMetadata { Description = "ZoomMinus", JoinCapabilities = eJoinCapabilities.ToFromSIMPL, JoinType = eJoinType.Digital });
 
+		[JoinName("SetIpAddress")]
+		public JoinDataComplete SetIpAddress = new JoinDataComplete(new JoinData { JoinNumber = 49, JoinSpan = 1 },
+			new JoinMetadata { Description = "Set the projector IP address or hostname (only when enableSetIpFromBridge is true)", JoinCapabilities = eJoinCapabilities.FromSIMPL, JoinType = eJoinType.Serial });
+		[JoinName("IpAddressChanged")]
+		public JoinDataComplete IpAddressChanged = new JoinDataComplete(new JoinData { JoinNumber = 49, JoinSpan = 1 },
+			new JoinMetadata { Description = "Pulses when the IP address was changed from the bridge; restart Essentials for it to take effect", JoinCapabilities = eJoinCapabilities.ToSIMPL, JoinType = eJoinType.Digital });
 
         public JoinMap(uint joinStart)
             : base(joinStart, typeof(JoinMap))

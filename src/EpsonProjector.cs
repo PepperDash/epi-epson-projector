@@ -13,6 +13,8 @@ using System.Collections.Generic;
 using PepperDash.Essentials.Devices.Common.Displays;
 using PepperDash.Essentials.Core.Bridges;
 using PepperDash.Core.Logging;
+using PepperDash.Essentials.Core.Config;
+using Crestron.SimplSharpPro.DeviceSupport;
 
 
 namespace EpsonProjectorEpi
@@ -22,6 +24,7 @@ namespace EpsonProjectorEpi
     {
         private readonly IBasicCommunication _coms;
         private readonly PropsConfig _config;
+        private DeviceConfig _deviceConfig;
         private readonly GenericQueue _commandQueue;
         private readonly int _pollTime = new Random().Next(3000, 4000);
 
@@ -949,8 +952,109 @@ namespace EpsonProjectorEpi
 
     public void LinkToApi(Crestron.SimplSharpPro.DeviceSupport.BasicTriList trilist, uint joinStart, string joinMapKey, EiscApiAdvanced bridge)
     {
+      // Standard display joins: power, inputs, name, online
       LinkDisplayToApi(this, trilist, joinStart, joinMapKey, bridge);
+      // Projector joins from this plugin's join map that the standard display map does not cover
+      LinkProjectorJoins(trilist, new JoinMap(joinStart));
     }
+
+        /// <summary>
+        /// Gives the device its own DeviceConfig, used to save a new IP address from the bridge.
+        /// </summary>
+        public void SetDeviceConfig(DeviceConfig deviceConfig)
+        {
+            _deviceConfig = deviceConfig;
+        }
+
+        private void LinkProjectorJoins(BasicTriList trilist, JoinMap joinMap)
+        {
+            trilist.SetSigTrueAction(joinMap.MuteOn.JoinNumber, VideoMuteOn);
+            trilist.SetSigTrueAction(joinMap.MuteOff.JoinNumber, VideoMuteOff);
+            trilist.SetSigTrueAction(joinMap.MuteToggle.JoinNumber, VideoMuteToggle);
+            VideoMuteIsOn.LinkInputSig(trilist.BooleanInput[joinMap.MuteOn.JoinNumber]);
+            VideoMuteIsOff.LinkInputSig(trilist.BooleanInput[joinMap.MuteOff.JoinNumber]);
+
+            trilist.SetSigTrueAction(joinMap.FreezeOn.JoinNumber, VideoFreezeOn);
+            trilist.SetSigTrueAction(joinMap.FreezeOff.JoinNumber, VideoFreezeOff);
+            trilist.SetSigTrueAction(joinMap.FreezeToggle.JoinNumber, VideoFreezeToggle);
+            VideoFreezeIsOn.LinkInputSig(trilist.BooleanInput[joinMap.FreezeOn.JoinNumber]);
+            VideoFreezeIsOff.LinkInputSig(trilist.BooleanInput[joinMap.FreezeOff.JoinNumber]);
+
+            IsWarmingUpFeedback.LinkInputSig(trilist.BooleanInput[joinMap.Warming.JoinNumber]);
+            IsCoolingDownFeedback.LinkInputSig(trilist.BooleanInput[joinMap.Cooling.JoinNumber]);
+            LampHoursFeedback.LinkInputSig(trilist.UShortInput[joinMap.LampHours.JoinNumber]);
+            SerialNumberFeedback.LinkInputSig(trilist.StringInput[joinMap.SerialNumber.JoinNumber]);
+
+            trilist.SetUShortSigAction(joinMap.LensPositionMemory.JoinNumber, LensPositionRecall);
+            LinkLensJoin(trilist, joinMap.HShiftPlus.JoinNumber, ELensFunction.HShiftPlus);
+            LinkLensJoin(trilist, joinMap.HShiftMinus.JoinNumber, ELensFunction.HShiftMinus);
+            LinkLensJoin(trilist, joinMap.VShiftPlus.JoinNumber, ELensFunction.VShiftPlus);
+            LinkLensJoin(trilist, joinMap.VShiftMinus.JoinNumber, ELensFunction.VShiftMinus);
+            LinkLensJoin(trilist, joinMap.ZoomPlus.JoinNumber, ELensFunction.ZoomPlus);
+            LinkLensJoin(trilist, joinMap.ZoomMinus.JoinNumber, ELensFunction.ZoomMinus);
+            LinkLensJoin(trilist, joinMap.FocusPlus.JoinNumber, ELensFunction.FocusPlus);
+            LinkLensJoin(trilist, joinMap.FocusMinus.JoinNumber, ELensFunction.FocusMinus);
+
+            if (_config.EnableSetIpFromBridge)
+            {
+                var ipChangedJoin = joinMap.IpAddressChanged.JoinNumber;
+                trilist.SetStringSigAction(joinMap.SetIpAddress.JoinNumber, address =>
+                {
+                    if (SetIpAddress(address))
+                        trilist.PulseBool(ipChangedJoin, 1000);
+                });
+            }
+        }
+
+        private void LinkLensJoin(BasicTriList trilist, uint join, ELensFunction function)
+        {
+            trilist.SetSigHeldAction(join, 250,
+                () => StartLensMoveRepeat(function),
+                StopLensMoveRepeat,
+                () => LensFunction(function));
+        }
+
+        /// <summary>
+        /// Replaces control.tcpSshProperties.address and saves the config (to LocalConfig) through ConfigWriter.
+        /// Returns true when the address changed. The new address takes effect after Essentials restarts.
+        /// </summary>
+        private bool SetIpAddress(string address)
+        {
+            try
+            {
+                address = address == null ? string.Empty : address.Trim();
+                if (address.Length < 3)
+                    return false;
+
+                if (_deviceConfig == null)
+                {
+                    this.LogError("SetIpAddress: no device config available; ignoring '{address}'", address);
+                    return false;
+                }
+
+                var tcp = _deviceConfig.Properties.SelectToken("control.tcpSshProperties") as Newtonsoft.Json.Linq.JObject;
+                if (tcp == null)
+                {
+                    this.LogWarning("SetIpAddress: config has no control.tcpSshProperties; ignoring '{address}'", address);
+                    return false;
+                }
+
+                var current = (string)tcp["address"];
+                if (string.Equals(current, address, StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                tcp["address"] = address;
+                ConfigWriter.UpdateDeviceConfig(_deviceConfig);
+                this.LogInformation("IP address changed from '{current}' to '{address}'. Restart Essentials for it to take effect.", current, address);
+                return true;
+            }
+            catch (Exception e)
+            {
+                this.LogError("SetIpAddress error: {message}", e.Message);
+                this.LogDebug(e, "Stack trace: ");
+                return false;
+            }
+        }
 
         public BoolFeedback VideoMuteIsOff { get; private set; }
         public BoolFeedback VideoFreezeIsOff { get; private set; }

@@ -34,6 +34,15 @@ namespace EpsonProjectorEpi
         /// </summary>
         [JsonProperty("passKey")]
         public string PassKey { get; set; }
+
+        /// <summary>
+        /// When true, a string on the SetIpAddress bridge join (serial 49) replaces control.tcpSshProperties.address
+        /// and saves the config to LocalConfig. Essentials must restart for the new address to take effect, and
+        /// the IpAddressChanged join (digital 49) pulses so SIMPL can do that. Note that a LocalConfig file
+        /// overrides the main config file on later loads. Default false: the join is ignored.
+        /// </summary>
+        [JsonProperty("enableSetIpFromBridge")]
+        public bool EnableSetIpFromBridge { get; set; }
     }
     
     public class ActiveInputs
