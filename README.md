@@ -27,6 +27,12 @@ Crestron Essentials Plugin for Epson Projectors (4-Series)
   - Ignored for serial (`com`) control
   - JSON property: `"passKey"`
 
+- **enableSetIpFromBridge** (bool, default: `false`)
+  - When `true`, a string on bridge serial join 49 replaces `control.tcpSshProperties.address` and Essentials saves the config to `LocalConfig`
+  - The new address takes effect after Essentials restarts; digital join 49 pulses when the address changed, so SIMPL can trigger the restart (the config is written about 30 seconds after the change)
+  - A `LocalConfig` file overrides the main config file on later loads, so only turn this on where that is intended
+  - JSON property: `"enableSetIpFromBridge"`
+
 ### Example Configuration
 
 ```json
@@ -83,3 +89,21 @@ Crestron Essentials Plugin for Epson Projectors (4-Series)
 ## Usage
 
 The plugin implements `IRoutingSinkWithSwitchingWithInputPort` for input switching and provides feedbacks for power status, video mute, freeze, and current input.
+
+## Bridge Joins
+
+The plugin links the standard Essentials display joins (power, inputs, name, online) plus these projector joins, relative to `joinStart`:
+
+| Join | Type | Direction | Function |
+|---|---|---|---|
+| 9 / 10 | Digital | To SIMPL | Warming / Cooling |
+| 21 / 22 / 23 | Digital | From SIMPL | Video mute off / on / toggle (21 and 22 also report the state) |
+| 29 / 30 / 37 | Digital | From SIMPL | Freeze off / on / toggle (29 and 30 also report the state) |
+| 40–47 | Digital | From SIMPL | Lens shift, focus and zoom (hold to repeat) |
+| 49 | Digital | To SIMPL | IP address changed (pulse, only with `enableSetIpFromBridge`) |
+| 2 | Analog | To SIMPL | Lamp hours |
+| 5 | Analog | From SIMPL | Lens position memory recall (1–10) |
+| 3 | Serial | To SIMPL | Serial number |
+| 49 | Serial | From SIMPL | Set IP address (only with `enableSetIpFromBridge`) |
+
+A custom `joinMaps` entry for the device applies to the standard display joins only.
