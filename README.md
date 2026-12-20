@@ -20,6 +20,14 @@ Crestron Essentials Plugin for Epson Projectors (4-Series)
   - When `false` (default), video is automatically unmuted when selecting an input (preserves current behavior)
   - JSON property: `"dontUnmuteVideoOnRoute"`
 
+- **passKey** (string, optional)
+  - The projector's Monitor Password, up to 16 ASCII characters, for control over TCP (ESC/VP.net, port 3629)
+  - The plugin sends the ESC/VP.net login each time the TCP connection opens: with this password when it is set,
+    and with a blank one when it is not and the port is 3629. Without the login the projector closes the
+    connection on the first command. On another port (a serial-to-IP gateway) nothing is sent unless `passKey` is set
+  - Ignored for serial (`com`) control
+  - JSON property: `"passKey"`
+
 ### Example Configuration
 
 ```json
@@ -45,6 +53,29 @@ Crestron Essentials Plugin for Epson Projectors (4-Series)
       "method": "com",
       "controlPortDevKey": "nvxRxBBlueDisplay",
       "controlPortNumber": 1
+    }
+  }
+}
+```
+
+#### TCP control with a projector password
+
+```json
+{
+  "key": "display01",
+  "name": "Projector",
+  "type": "epsonProjector",
+  "group": "display",
+  "properties": {
+    "passKey": "00000000",
+    "control": {
+      "method": "tcpIp",
+      "tcpSshProperties": {
+        "address": "192.168.1.50",
+        "port": 3629,
+        "autoReconnect": true,
+        "autoReconnectIntervalMs": 5000
+      }
     }
   }
 }

@@ -26,6 +26,14 @@ namespace PepperDash.Essentials.Plugins
 
         [JsonProperty("dontUnmuteVideoOnRoute")]
         public bool DontUnmuteVideoOnRoute { get; set; } = false;
+
+        /// <summary>
+        /// Projector password (Monitor Password) for the ESC/VP.net login over TCP, up to 16 ASCII characters.
+        /// When set, the plugin sends the ESC/VP.net connect packet with this password each time the TCP
+        /// connection opens. When empty or missing, no login is sent and the plugin behaves as before.
+        /// </summary>
+        [JsonProperty("passKey")]
+        public string PassKey { get; set; }
     }
     
     public class ActiveInputs

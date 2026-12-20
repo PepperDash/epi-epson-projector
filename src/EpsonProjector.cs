@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Text;
 
 using Crestron.SimplSharp;
 using PepperDash.Core;
@@ -31,6 +32,20 @@ namespace PepperDash.Essentials.Plugins
         private const long DefaultCooldownTimeMs = 2000;
 
         private const int MaxPowerOnAttempts = 3;
+
+        // ESC/VP.net connect packet header, followed by a 16-byte password field:
+        // "ESC/VP.net", version 0x10, type 0x03 (CONNECT), reserved 0x00 0x00, status 0x00,
+        // header count 0x01, then header 0x01 (password) with attribute 0x01.
+        private static readonly byte[] EscVpNetConnectHeader =
+        {
+            0x45, 0x53, 0x43, 0x2F, 0x56, 0x50, 0x2E, 0x6E,
+            0x65, 0x74, 0x10, 0x03, 0x00, 0x00, 0x00, 0x01,
+            0x01, 0x01
+        };
+
+        private const int EscVpNetPasswordLength = 16;
+
+        private byte[] _escVpNetLogin;
 
         private PowerHandler.PowerStatusEnum _currentPowerStatus;
         private PowerHandler.PowerStatusEnum _requestedPowerStatus;
@@ -64,6 +79,12 @@ namespace PepperDash.Essentials.Plugins
                 config.Monitor = GetDefaultMonitorConfig();
 
             CommunicationMonitor = new GenericCommunicationMonitor(this, coms, config.Monitor);
+
+            // Over the network the projector answers nothing until it gets the ESC/VP.net login:
+            // send it on port 3629, or whenever a password is set, blank when there is none.
+            if (!string.IsNullOrEmpty(config.PassKey) || IsEscVpNetPort(config))
+                SetupEscVpNetLogin(config.PassKey ?? string.Empty);
+
             var gather = new CommunicationGather(coms, "\x0D:");
 
             _commandQueue = new GenericQueue(key + "-command-queue", 213, ThreadPriority.Normal, 50);
@@ -150,6 +171,59 @@ namespace PepperDash.Essentials.Plugins
 
             WarmupTime = (uint) (config.WarmupTimeMs > 0 ? config.WarmupTimeMs : DefaultWarmUpTimeMs);
             CooldownTime = (uint) (config.CooldownTimeMs > 0 ? config.CooldownTimeMs : DefaultCooldownTimeMs);
+        }
+
+        /// <summary>
+        /// The projector's own network control port. A connection there is ESC/VP.net, which needs the
+        /// login even when the projector has no password. Other ports (a serial-to-IP gateway, say) do not.
+        /// </summary>
+        private const int EscVpNetPort = 3629;
+
+        private static bool IsEscVpNetPort(PropsConfig config)
+        {
+            var tcp = config.Control?.TcpSshProperties;
+            return tcp != null && tcp.Port == EscVpNetPort;
+        }
+
+        /// <summary>
+        /// Sends the ESC/VP.net login each time the TCP connection opens, with the configured password
+        /// or a blank one. Without it the projector closes the connection on the first command.
+        /// </summary>
+        private void SetupEscVpNetLogin(string passKey)
+        {
+            if (passKey.Length > EscVpNetPasswordLength)
+            {
+                this.LogError("passKey is longer than {0} characters; the ESC/VP.net login will not be sent", EscVpNetPasswordLength);
+                return;
+            }
+
+            var socket = _coms as ISocketStatus;
+            if (socket == null)
+            {
+                if (!string.IsNullOrEmpty(passKey))
+                    this.LogWarning("passKey is set, but the control method is not a TCP connection; the ESC/VP.net login is not used and passKey is ignored");
+                return;
+            }
+
+            var password = new byte[EscVpNetPasswordLength];
+            var passKeyBytes = Encoding.ASCII.GetBytes(passKey);
+            Array.Copy(passKeyBytes, password, passKeyBytes.Length);
+
+            _escVpNetLogin = new byte[EscVpNetConnectHeader.Length + password.Length];
+            Buffer.BlockCopy(EscVpNetConnectHeader, 0, _escVpNetLogin, 0, EscVpNetConnectHeader.Length);
+            Buffer.BlockCopy(password, 0, _escVpNetLogin, EscVpNetConnectHeader.Length, password.Length);
+
+            socket.ConnectionChange += (sender, args) =>
+            {
+                if (!args.Client.IsConnected)
+                    return;
+
+                this.LogDebug("Connected; sending ESC/VP.net login");
+                _coms.SendBytes(_escVpNetLogin);
+
+                // Give the projector a moment to accept the login before the next poll.
+                _pollTimer?.Reset(329, _pollTime);
+            };
         }
 
         private static CommunicationMonitorConfig GetDefaultMonitorConfig()
@@ -311,6 +385,12 @@ namespace PepperDash.Essentials.Plugins
                 };
 
             CommunicationMonitor.Start();
+
+            // A TCP connection is not opened by anything else; serial needs no connect. The login above
+            // goes out when it opens, and again on each automatic reconnect.
+            if (_coms is ISocketStatus)
+                _coms.Connect();
+
             return base.CustomActivate();
         }
 
